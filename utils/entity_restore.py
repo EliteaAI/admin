@@ -310,7 +310,7 @@ class EntityMerge:  # pylint: disable=R0902
         #
         for column in CLEARED_COLUMNS.get(table, ()):
             if column in expressions:
-                expressions[column] = "NULL"
+                expressions[column] = "NULL::{}".format(types[column])
         #
         remapped = _staging_name(table, "_remapped")
         self._execute("DROP TABLE IF EXISTS {}".format(remapped))

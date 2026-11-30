@@ -77,12 +77,14 @@ CREATE TABLE {s}.entity_skill_mapping (id serial PRIMARY KEY, entity_version_id 
     UNIQUE (entity_version_id, skill_id, entity_type));
 CREATE TABLE {s}.chat_templates (id serial PRIMARY KEY, name varchar NOT NULL UNIQUE,
     participants jsonb NOT NULL DEFAULT '[]', is_default boolean NOT NULL DEFAULT false);
+CREATE TABLE {s}.entity_schedules (id serial PRIMARY KEY, name varchar NOT NULL,
+    uuid uuid NOT NULL UNIQUE, last_conversation_id integer);
 """
 
 ENTITY_TABLES = (
     "tags", "applications", "application_versions", "application_version_tag_association",
     "elitea_tools", "entity_tool_mapping", "skills", "skill_versions", "skill_version_tag_association",
-    "skill_version_files", "entity_skill_mapping",
+    "skill_version_files", "entity_skill_mapping", "entity_schedules",
 )
 
 
@@ -184,6 +186,9 @@ def _seed_project(cursor, schema, project_id, prefix, tag):
     _insert(cursor, schema, "entity_skill_mapping", {
         "entity_version_id": ids["main_version"], "entity_type": "agent",
         "skill_id": ids["skill"], "skill_version_id": ids["skill_version"],
+    })
+    _insert(cursor, schema, "entity_schedules", {
+        "name": "{}-schedule".format(prefix), "uuid": str(uuid.uuid4()), "last_conversation_id": 42,
     })
     _insert(cursor, schema, "chat_templates", {
         "name": "{}-template".format(prefix),
@@ -381,6 +386,12 @@ def test_merge_restore_adds_the_backup_with_its_links(request, fixture):  # AC-2
     # The restored skill belongs to the target project and the restoring user
     assert _rows(connection, "SELECT owner_id, author_id FROM {}.skills WHERE name = 's-skill'".format(TARGET)) \
         == [(TARGET_ID, RESTORER)]
+
+
+def test_merge_restore_clears_the_last_run_of_restored_schedules(connection):
+    _restore(connection, _backup(connection))
+    assert _rows(connection, "SELECT last_conversation_id FROM {}.entity_schedules WHERE name = 's-schedule'"
+                 .format(TARGET)) == [(None,)]
 
 
 def test_merge_restore_keeps_the_target_sequences_ahead(connection):  # AC-1
