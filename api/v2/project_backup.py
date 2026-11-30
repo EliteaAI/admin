@@ -335,7 +335,8 @@ def make_chat_summary(project_id, user):
         connection.close()
     #
     return {
-        "ok": True, **chat_backup.summarize(scope), **skill_files_backup.summarize_skill_files(skill_files),
+        "ok": True, **chat_backup.summarize(scope),
+        **skill_files_backup.summarize_stored_skill_files(skill_files, lambda: _storage_client(project_id)),
     }, 200
 
 
