@@ -335,13 +335,26 @@ def _row_values(event):
 
 
 def _inboxes(connection, schema, auth_schema):
-    """ Own inbox plus auth_core's in the configured auth_schema, when it exists """
+    """ Own inbox plus auth_core's, when it exists
+
+    auth_core creates its tables unqualified, so they land in its DB user's search_path schema,
+    not necessarily POSTGRES_SCHEMA. With no auth_schema configured, every schema holding the
+    table is drained (events are idempotent on event_id).
+    """
     tables = [_ident(schema, INBOX_TABLE)]
     with connection.cursor() as cursor:
-        cursor.execute("SELECT to_regclass(%s)", (f'"{auth_schema}"."{AUTH_INBOX_TABLE}"',))
-        if cursor.fetchone()[0] is not None:
-            tables.append(_ident(auth_schema, AUTH_INBOX_TABLE))
+        if auth_schema:
+            cursor.execute("SELECT to_regclass(%s)", (f'"{auth_schema}"."{AUTH_INBOX_TABLE}"',))
+            auth_schemas = [auth_schema] if cursor.fetchone()[0] is not None else []
+        else:
+            cursor.execute(
+                "SELECT n.nspname FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace"
+                " WHERE c.relname = %s AND c.relkind IN ('r', 'p') ORDER BY n.nspname",
+                (AUTH_INBOX_TABLE,),
+            )
+            auth_schemas = [row[0] for row in cursor.fetchall()]
     connection.commit()
+    tables += [_ident(name, AUTH_INBOX_TABLE) for name in auth_schemas]
     return tables
 
 

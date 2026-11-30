@@ -30,7 +30,7 @@ from ..utils import lifecycle_audit as la
 
 DEFAULTS = {
     "enabled": True,
-    # Schema of auth_core's inbox; None is pylon_main's own schema
+    # Schema of auth_core's inbox; None finds it in any schema (auth_core follows its search_path)
     "auth_schema": None,
     "drain_interval_seconds": 2,
     "drain_batch_size": 500,
@@ -63,7 +63,6 @@ class Method:  # pylint: disable=E1101,R0903
     @web.init()
     def _lifecycle_audit_init(self):
         config = dict(DEFAULTS, **(self.descriptor.config.get("lifecycle_audit") or {}))
-        config["auth_schema"] = config["auth_schema"] or c.POSTGRES_SCHEMA
         self.lifecycle_audit_config = config
         self.lifecycle_audit_stop = threading.Event()
         self.lifecycle_audit_thread = None
