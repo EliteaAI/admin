@@ -110,6 +110,7 @@ def _merge_memory_replies(replies):
             "used_bytes": reply.get("used_bytes"),
             "used_net_bytes": reply.get("used_net_bytes"),
             "limit_bytes": reply.get("limit_bytes"),
+            "limit_source": reply.get("limit_source"),
             "pressure_avg10": reply.get("pressure_avg10"),
             "warn_mb": reply.get("warn_mb"),
             "runtime_warn_min": reply.get("runtime_warn_min"),

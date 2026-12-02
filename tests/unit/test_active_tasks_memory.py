@@ -21,7 +21,7 @@ def merge():
 def test_merges_two_indexers(merge):
     replies = [
         {"pylon_id": "p1", "runner_idents": ["indexer_a"], "used_bytes": 10, "used_net_bytes": 8,
-         "limit_bytes": 100, "pressure_avg10": 0.5, "warn_mb": 1024,
+         "limit_bytes": 100, "limit_source": "host", "pressure_avg10": 0.5, "warn_mb": 1024,
          "tasks": {"t1": {"pss_bytes": 5, "processes": 2, "node": "x", "over_limit": True}}},
         {"pylon_id": "p2", "error": "memory report failed: boom", "tasks": {}},
     ]
@@ -37,3 +37,9 @@ def test_merges_two_indexers(merge):
 @pytest.mark.unit
 def test_no_replies(merge):
     assert merge([]) == {"ok": True, "nodes": [], "tasks": {}}
+
+
+@pytest.mark.unit
+def test_limit_source_passes_through(merge):
+    out = merge([{"pylon_id": "p1", "limit_bytes": 100, "limit_source": "host", "tasks": {}}])
+    assert out["nodes"][0]["limit_source"] == "host"
