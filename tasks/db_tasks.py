@@ -527,7 +527,7 @@ def lifecycle_audit_provision(*args, **kwargs):
         try:
             from tools import this  # pylint: disable=C0415,E0401
             #
-            created = this.for_module("admin").module.lifecycle_audit_provision(task_log=log)
+            created = this.for_module("admin").module.lifecycle_audit_provision()
             log.info("Partitions ensured: %s", created)
         except:  # pylint: disable=W0702
             log.exception("Got exception, stopping")
