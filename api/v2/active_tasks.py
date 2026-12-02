@@ -67,6 +67,69 @@ def _request_dump(module_manager, task_id):
         return {"ok": False, "error": f"stack dump failed: {exc}"}
 
 
+def _request_memory(module_manager):
+    """ Memory per indexer task plus per-pylon totals. Read-only, warn-only. """
+    if "worker_client" not in module_manager.modules:
+        return {"ok": False, "error": "worker_client plugin is not available", "nodes": [], "tasks": {}}
+    #
+    worker_client = module_manager.modules["worker_client"].module
+    #
+    try:
+        replies = worker_client.request_task_memory()
+    except Exception as exc:  # pylint: disable=W0703
+        log.exception("admin.active_tasks: memory request failed")
+        return {"ok": False, "error": f"memory request failed: {exc}", "nodes": [], "tasks": {}}
+    #
+    result = _merge_memory_replies(replies)
+    result["local_runner_idents"] = _local_runner_idents(module_manager)
+    return result
+
+
+def _local_runner_idents(module_manager):
+    """ Idents of pylon_main's own TaskNodes: their tasks are threads, no per-task memory """
+    idents = []
+    for plugin_name in ("elitea_core", "worker_client", "admin"):
+        if plugin_name not in module_manager.modules:
+            continue
+        task_node = getattr(module_manager.modules[plugin_name].module, "task_node", None)
+        ident = getattr(task_node, "ident", None)
+        if ident:
+            idents.append(ident)
+    return idents
+
+
+def _merge_memory_replies(replies):
+    """ Flatten indexer replies into {nodes, tasks} for the UI """
+    nodes = []
+    tasks = {}
+    #
+    for reply in replies or []:
+        nodes.append({
+            "pylon_id": reply.get("pylon_id"),
+            "runner_idents": reply.get("runner_idents") or [],
+            "used_bytes": reply.get("used_bytes"),
+            "used_net_bytes": reply.get("used_net_bytes"),
+            "limit_bytes": reply.get("limit_bytes"),
+            "pressure_avg10": reply.get("pressure_avg10"),
+            "warn_mb": reply.get("warn_mb"),
+            "runtime_warn_min": reply.get("runtime_warn_min"),
+            "task_count": len(reply.get("tasks") or {}),
+            "age_seconds": reply.get("age_seconds"),
+            "interval": reply.get("interval"),
+            "collect_seconds": reply.get("collect_seconds"),
+            "host": reply.get("host"),
+            "error": reply.get("error"),
+        })
+        for task_id, item in (reply.get("tasks") or {}).items():
+            tasks[task_id] = dict(
+                item, pylon_id=reply.get("pylon_id"), warn_mb=reply.get("warn_mb"),
+                runtime_warn_min=reply.get("runtime_warn_min"),
+                age_seconds=reply.get("age_seconds"),
+            )
+    #
+    return {"ok": True, "nodes": nodes, "tasks": tasks}
+
+
 def _started_at(task_node, task_id):
     """ Last-known state timestamp for a task, as ISO string (start-time proxy). """
     event_data = task_node.state_events.get(task_id)
@@ -171,7 +234,7 @@ class AdminAPI(api_tools.APIModeHandler):  # pylint: disable=R0903
     @register_openapi(
         name="Get Active Task Nodes",
         description="List active task nodes and their pool/task state. "
-                    "Supports action=list|refresh|stop|dump.",
+                    "Supports action=list|refresh|stop|dump|memory.",
         parameters=[
             {"name": "action", "in": "query", "schema": {"type": "string", "default": "list"}},
             {"name": "node", "in": "query", "schema": {"type": "string"}},
@@ -242,6 +305,11 @@ class AdminAPI(api_tools.APIModeHandler):  # pylint: disable=R0903
                 return {"ok": False, "error": "scope (task_id) not set"}
             #
             return _request_dump(self.module.context.module_manager, scope)
+        #
+        # memory
+        #
+        if action == "memory":
+            return _request_memory(self.module.context.module_manager)
         #
         return {"ok": False, "error": "unknown action"}
 
