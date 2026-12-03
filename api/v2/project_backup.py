@@ -70,7 +70,7 @@ def _safe_stream(connection, project_id, schema, project_name, exclude_tables, c
                 yield chunk.encode("utf-8")
         except Exception as exc:  # pylint: disable=W0703
             log.exception("project_backup: safe export failed for %s", schema)
-            yield "\nROLLBACK;\n-- export failed: {}\n".format(exc).encode("utf-8")
+            yield b"\nROLLBACK;\n-- export failed\n"
         finally:
             try:
                 connection.rollback()
