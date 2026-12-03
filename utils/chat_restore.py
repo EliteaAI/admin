@@ -626,7 +626,7 @@ class AttachmentRestorer:  # pylint: disable=R0902
         content = self.archive.read(record["path"])
         name = _free_name(item["name"], taken)
         if not self.bucket_ready:
-            if self.bucket not in self.client.list_bucket():
+            if not self.client.bucket_exists(self.bucket):
                 self.client.create_bucket(
                     bucket=self.bucket, bucket_type="local", retention_days=self.retention_days,
                 )

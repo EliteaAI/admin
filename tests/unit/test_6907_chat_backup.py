@@ -292,6 +292,9 @@ class FakeStorage:
     def list_bucket(self):
         return sorted(self.buckets)
 
+    def bucket_exists(self, bucket):
+        return bucket in self.list_bucket()
+
     def create_bucket(self, bucket, bucket_type=None, retention_days=None):
         self.buckets.add(bucket)
 
