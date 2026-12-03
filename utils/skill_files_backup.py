@@ -173,7 +173,7 @@ class SkillFileRestorer:
     def _stored_sizes(self):
         """ name -> size of the target bucket's objects, None when the bucket does not exist yet """
         self.client = self.open_client()
-        if SKILL_FILES_BUCKET not in self.client.list_bucket():
+        if not self.client.bucket_exists(SKILL_FILES_BUCKET):
             return None
         return {entry["name"]: entry["size"] for entry in self.client.list_files(SKILL_FILES_BUCKET)}
 

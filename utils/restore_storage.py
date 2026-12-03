@@ -30,7 +30,7 @@ import base64
 import json
 
 
-METHODS = ("list_bucket", "create_bucket", "list_files", "upload_file", "remove_file")
+METHODS = ("list_bucket", "bucket_exists", "create_bucket", "list_files", "upload_file", "remove_file")
 
 
 class StorageCallFailed(Exception):
@@ -60,6 +60,9 @@ class StorageProxy:
 
     def list_bucket(self):
         return self._call("list_bucket")
+
+    def bucket_exists(self, bucket):
+        return self._call("bucket_exists", bucket)
 
     def create_bucket(self, bucket, bucket_type=None, retention_days=None):
         return self._call("create_bucket", bucket=bucket, bucket_type=bucket_type, retention_days=retention_days)
