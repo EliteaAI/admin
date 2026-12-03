@@ -331,12 +331,49 @@ def test_an_unknown_skill_files_option_is_refused(endpoints, monkeypatch, handle
     (False, {"skill_files_count": 0, "skill_files_size": 0}),
 ], ids=["with skill files", "without the table"])
 def test_the_backup_summary_counts_the_skill_files(endpoints, with_table, expected):
+    endpoints.state.storage = FakeStorage({(BUCKET, sha(GUIDE)): GUIDE})
     endpoints.state.connection = _backup_connection(with_table=with_table, extra=(("count(*)", [(0,)]),))
     endpoints.state.connection.replies.insert(0, ("chat_messages_attachment", []))
     body, status = endpoints.backup.make_chat_summary(2, {"id": 1})
     assert status == 200
     assert {key: body[key] for key in expected} == expected
 
+
+
+class FailingStorage(FakeStorage):
+    def list_files(self, bucket):
+        raise OSError("storage down")
+
+
+class S3LikeStorage(FakeStorage):
+    def list_files(self, bucket):
+        if bucket not in self.buckets:
+            raise OSError("NoSuchBucket")
+        return super().list_files(bucket)
+
+
+def _summary(endpoints, storage):
+    endpoints.state.storage = storage
+    endpoints.state.connection = _backup_connection(extra=(("count(*)", [(0,)]),))
+    endpoints.state.connection.replies.insert(0, ("chat_messages_attachment", []))
+    body, status = endpoints.backup.make_chat_summary(2, {"id": 1})
+    assert status == 200
+    return body["skill_files_count"], body["skill_files_size"], body["missing_skill_files"]
+
+
+@pytest.mark.parametrize("storage", [
+    S3LikeStorage(), FakeStorage({(BUCKET, "other"): b"x"}), FakeStorage({(BUCKET, sha(GUIDE)): b"cut"}),
+], ids=["no bucket", "other objects only", "stored at another size"])
+def test_7802_the_backup_summary_counts_skill_files_the_bucket_lacks_as_missing(endpoints, storage):
+    assert _summary(endpoints, storage) == (1, 0, 1)
+
+
+def test_7802_a_failed_listing_leaves_the_skill_files_unchecked(endpoints):
+    assert _summary(endpoints, FailingStorage({(BUCKET, sha(GUIDE)): GUIDE})) == (1, len(GUIDE), 0)
+
+
+def test_7802_the_backup_summary_reports_no_missing_skill_files_when_the_bucket_holds_them(endpoints):
+    assert _summary(endpoints, FakeStorage({(BUCKET, sha(GUIDE)): GUIDE})) == (1, len(GUIDE), 0)
 
 def _skill_zip(utils, chats_included=None, project_id=2):
     skill_files = [{"sha256": sha(GUIDE), "size": len(GUIDE)}]

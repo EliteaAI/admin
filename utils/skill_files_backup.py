@@ -100,6 +100,28 @@ def summarize_skill_files(files):
     }
 
 
+def summarize_stored_skill_files(files, open_client):
+    """ Backup dialog numbers, counting a skill file the bucket does not hold at its size as missing;
+        when the bucket cannot be listed the files are left unchecked, as the backup reads each one itself """
+    summary = dict(summarize_skill_files(files), missing_skill_files=0)
+    if not files:
+        return summary
+    try:
+        client = open_client()
+        stored = {
+            entry["name"]: entry["size"] for entry in client.list_files(SKILL_FILES_BUCKET)
+        } if SKILL_FILES_BUCKET in client.list_bucket() else {}
+    except Exception:  # pylint: disable=W0703
+        log.exception("project_backup: failed to list the skill files bucket, files left unchecked")
+        return summary
+    readable = [item for item in files if stored.get(item["sha256"]) == item.get("size")]
+    return {
+        "skill_files_count": len(files),
+        "skill_files_size": sum(item.get("size") or 0 for item in readable),
+        "missing_skill_files": len(files) - len(readable),
+    }
+
+
 def _read_verified(read_content, sha256):
     """ Object content when it is readable and still hashes to its key, else None """
     try:
