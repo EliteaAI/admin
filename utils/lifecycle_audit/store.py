@@ -116,13 +116,6 @@ CREATE OR REPLACE TRIGGER admin_lifecycle_audit_no_truncate
     BEFORE TRUNCATE ON {event} FOR EACH STATEMENT EXECUTE FUNCTION {guard}();
 """
 
-# Free-text search (q); skipped with a warning where the extension can not be created
-TRGM_DDL = """
-CREATE EXTENSION IF NOT EXISTS pg_trgm;
-CREATE INDEX IF NOT EXISTS admin_lifecycle_audit_event_search
-    ON {event} USING gin (search_text gin_trgm_ops);
-"""
-
 CSV_COLUMNS = COLUMNS
 CSV_UNSAFE_PREFIXES = ("=", "+", "-", "@", "\t", "\r")
 
@@ -218,7 +211,7 @@ def ensure_lookahead(connection, schema, today=None, ahead_months=2):
     return ensure_partitions(connection, schema, current, add_months(*current, max(int(ahead_months), 0)))
 
 
-def ensure_schema(connection, schema, today=None, ahead_months=2, log=None):
+def ensure_schema(connection, schema, today=None, ahead_months=2):
     """ Tables, indexes, append-only triggers, coverage date and partitions; idempotent; commits
 
     Admin task only: it replaces triggers, which locks the event table.
@@ -231,14 +224,6 @@ def ensure_schema(connection, schema, today=None, ahead_months=2, log=None):
             guard=_ident(schema, GUARD_FUNCTION),
         ))
     connection.commit()
-    try:
-        with connection.cursor() as cursor:
-            cursor.execute(sql.SQL(TRGM_DDL).format(event=_ident(schema, EVENT_TABLE)))
-        connection.commit()
-    except Exception:  # pylint: disable=W0703
-        connection.rollback()
-        if log is not None:
-            log.warning("pg_trgm is not available: free-text search runs without an index")
     return ensure_lookahead(connection, schema, today=today, ahead_months=ahead_months)
 
 

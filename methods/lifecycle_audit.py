@@ -159,12 +159,12 @@ class Method:  # pylint: disable=E1101,R0903
             )
 
     @web.method()
-    def lifecycle_audit_provision(self, task_log=None):
+    def lifecycle_audit_provision(self):
         """ Tables, indexes, triggers and partitions (lifecycle_audit_provision admin task) """
         with _raw_connection() as connection:
             return la.store.ensure_schema(
                 connection, c.POSTGRES_SCHEMA,
-                ahead_months=self.lifecycle_audit_config["partition_ahead_months"], log=task_log or log,
+                ahead_months=self.lifecycle_audit_config["partition_ahead_months"],
             )
 
     @web.rpc("admin_lifecycle_audit_apply_retention")
