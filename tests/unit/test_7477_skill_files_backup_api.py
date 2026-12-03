@@ -35,6 +35,9 @@ class FakeStorage:
     def list_bucket(self):
         return sorted(self.buckets)
 
+    def bucket_exists(self, bucket):
+        return bucket in self.list_bucket()
+
     def list_files(self, bucket):
         return [{"name": name, "size": len(data)} for (b, name), data in self.files.items() if b == bucket]
 
