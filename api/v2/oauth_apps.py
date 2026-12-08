@@ -1,4 +1,4 @@
-"""OAuth apps (#7149): admin-managed clients for credentials of one provider (Microsoft Entra ID today).
+"""OAuth apps (#7149): admin-managed clients for credentials of one provider (Microsoft Entra ID, Atlassian Cloud, Atlassian Data Center).
 
 Apps live in the Configurations plugin; this API is a thin authenticated shell over its
 module methods, which re-check the Administration admin role. The client secret is
@@ -49,7 +49,8 @@ class AdminAPI(api_tools.APIModeHandler):
 
     @register_openapi(
         name='Create OAuth app',
-        description='Add an OAuth app (name, provider (default microsoft_entra), client_id, client_secret, oauth_discovery_endpoint, '
+        description='Add an OAuth app (name, provider (default microsoft_entra), client_id, client_secret, oauth_discovery_endpoint '
+                    '(Entra), instance_url (Atlassian Data Center), '
                     'scopes per credential type, auto_refresh_token, is_default, enabled, allowed_project_ids).',
     )
     @auth.decorators.check_api({
@@ -63,7 +64,7 @@ class AdminAPI(api_tools.APIModeHandler):
     @register_openapi(
         name='Update OAuth app',
         description='Update an OAuth app. Omit client_secret or send it empty to keep the stored secret. '
-                    'The provider cannot be changed.',
+                    'The provider and instance_url cannot be changed.',
         parameters=[{"name": "app_id", "in": "path", "schema": {"type": "string"}, "description": "App id."}],
     )
     @auth.decorators.check_api({
