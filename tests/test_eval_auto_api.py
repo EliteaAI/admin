@@ -91,6 +91,14 @@ def test_run_now_returns_the_job(settings_api):
     rpc.elitea_core_eval_auto_run_now.assert_called_once_with(user_id=7)
 
 
+def test_run_now_that_joins_an_open_job_succeeds(settings_api):
+    # A project's monitoring Run now opened the job; the environment's agents join it.
+    api, rpc, _ = settings_api
+    joined = {'started': False, 'joined': True, 'job_id': 4, 'counters': {'queued': 3, 'deferred': 0}}
+    rpc.elitea_core_eval_auto_run_now.return_value = joined
+    assert api.post() == (joined, 200)
+
+
 def test_run_now_while_a_job_runs_is_a_conflict(settings_api):
     api, rpc, _ = settings_api
     rpc.elitea_core_eval_auto_run_now.return_value = {'started': False, 'reason': 'job_running', 'job_id': 4}

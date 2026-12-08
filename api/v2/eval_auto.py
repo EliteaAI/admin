@@ -124,7 +124,8 @@ class AdminAPI(api_tools.APIModeHandler):  # pylint: disable=R0903
                 # Core keeps going after the request gives up, so the job may be committed and running.
                 body = {**body, "job_may_have_started": True}
             return body, status
-        return result, 200 if result.get("started") else 409
+        # Joining a job a project's monitoring Run now already opened is a success too.
+        return result, 200 if result.get("started") or result.get("joined") else 409
 
 
 class API(api_tools.APIBase):  # pylint: disable=R0903
