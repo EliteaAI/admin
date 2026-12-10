@@ -23,6 +23,13 @@ from sqlalchemy.engine import create_mock_engine  # pylint: disable=E0401
 from sqlalchemy.schema import CreateSequence  # pylint: disable=E0401
 
 
+# Tables the platform keeps outside its metadata and rebuilds from the rest: no backup carries them (some need an
+# extension the target database may lack) and no migration proposal may drop them
+DERIVED_TABLES = {
+    "capability_vectors": "embeddings of entity names and descriptions, rebuilt by the platform",
+}
+
+
 def plan_missing_tables(connection, metadata):
     """ Tables of the metadata that create_all would create on this connection """
     inspector = inspect(connection)

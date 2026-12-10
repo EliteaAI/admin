@@ -461,6 +461,9 @@ def propose_migrations(*args, **kwargs):  # pylint: disable=R0914
                     def _project_schema_name(name, type_, parent_names):  # pylint: disable=W0613
                         if type_ == "schema":
                             return name == project_schema
+                        # Not in the metadata on purpose: comparing it would propose dropping it
+                        if type_ == "table" and name in schema_tables.DERIVED_TABLES:
+                            return False
                         #
                         return True
                     #

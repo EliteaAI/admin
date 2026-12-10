@@ -26,6 +26,8 @@ import psycopg2.extras  # pylint: disable=E0401
 
 from pylon.core.tools import log  # pylint: disable=E0611,E0401
 
+from .schema_tables import DERIVED_TABLES
+
 
 psycopg2.extras.register_uuid()
 
@@ -518,6 +520,7 @@ def iter_project_backup_sql(  # pylint: disable=R0913,R0914,R0915
         excluded.update(SAFE_MODE_EXCLUDED_TABLES)
         for table in included_tables:
             excluded.pop(table, None)
+    excluded.update(DERIVED_TABLES)
     for table in extra_excluded_tables:
         table = table.strip()
         if table:
