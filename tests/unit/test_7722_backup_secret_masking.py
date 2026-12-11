@@ -23,10 +23,14 @@ def _load_project_backup():
         sys.modules.setdefault("pylon.core", types.ModuleType("pylon.core"))
         sys.modules["pylon.core.tools"] = tools
     #
+    package = types.ModuleType("_admin_utils_7722")
+    package.__path__ = [str(UTILS_PATH)]
+    sys.modules[package.__name__] = package
     spec = importlib.util.spec_from_file_location(
-        "_admin_project_backup_7722", UTILS_PATH / "project_backup.py",
+        "_admin_utils_7722.project_backup", UTILS_PATH / "project_backup.py",
     )
     module = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = module
     spec.loader.exec_module(module)
     return module
 
