@@ -91,6 +91,31 @@ def test_run_now_returns_the_job(settings_api):
     rpc.elitea_core_eval_auto_run_now.assert_called_once_with(user_id=7)
 
 
+def test_run_now_that_joins_an_open_job_succeeds(settings_api):
+    # A project's monitoring Run now opened the job; the environment's agents join it.
+    api, rpc, _ = settings_api
+    joined = {'started': False, 'joined': True, 'job_id': 4, 'counters': {'queued': 3, 'deferred': 0}}
+    rpc.elitea_core_eval_auto_run_now.return_value = joined
+    assert api.post() == (joined, 200)
+
+
+@pytest.mark.parametrize('reason', ['already_in_job', 'nothing_due'])
+def test_run_now_that_adds_nothing_new_is_not_a_failure(settings_api, reason):
+    # Every due agent is already in the open job, or none is due: nothing to start, nothing wrong.
+    api, rpc, _ = settings_api
+    result = {'started': False, 'joined': False, 'reason': reason, 'job_id': 4, 'already_in_job': [3]}
+    rpc.elitea_core_eval_auto_run_now.return_value = result
+    assert api.post() == (result, 200)
+
+
+def test_run_now_into_a_full_job_is_a_conflict_that_names_the_waiting_agents(settings_api):
+    api, rpc, _ = settings_api
+    result = {'started': False, 'joined': False, 'reason': 'job_full', 'job_id': 4, 'deferred': [5, 6]}
+    rpc.elitea_core_eval_auto_run_now.return_value = result
+    body, status = api.post()
+    assert status == 409 and body['reason'] == 'job_full' and body['deferred'] == [5, 6]
+
+
 def test_run_now_while_a_job_runs_is_a_conflict(settings_api):
     api, rpc, _ = settings_api
     rpc.elitea_core_eval_auto_run_now.return_value = {'started': False, 'reason': 'job_running', 'job_id': 4}
@@ -141,23 +166,24 @@ def test_list_defaults(items_api):
     rpc.elitea_core_eval_auto_list.return_value = {'total': 0, 'items': [], 'job': None}
     assert api.get() == ({'total': 0, 'items': [], 'job': None}, 200)
     rpc.elitea_core_eval_auto_list.assert_called_once_with(
-        project_id=None, status=None, reason=None, mode=None, search=None, limit=50, offset=0)
+        project_id=None, status=None, reason=None, mode=None, source=None, search=None, limit=50, offset=0)
 
 
 def test_list_forwards_filters(items_api):
     api, rpc, request = items_api
     request.args = MultiDict({'project_id': '2', 'status': 'not_evaluated', 'reason': 'NO_TRAFFIC',
-                              'mode': 'history', 'search': ' bot ', 'limit': '25', 'offset': '50'})
+                              'mode': 'history', 'source': 'monitoring', 'search': ' bot ', 'limit': '25',
+                              'offset': '50'})
     api.get()
     rpc.elitea_core_eval_auto_list.assert_called_once_with(
-        project_id=2, status='not_evaluated', reason='NO_TRAFFIC', mode='history', search='bot',
-        limit=25, offset=50)
+        project_id=2, status='not_evaluated', reason='NO_TRAFFIC', mode='history', source='monitoring',
+        search='bot', limit=25, offset=50)
 
 
 @pytest.mark.parametrize('args', [
     {'project_id': 'x'}, {'project_id': '0'}, {'status': 'bogus'},
     {'limit': '0'}, {'limit': '1001'}, {'limit': 'x'}, {'offset': '-1'},
-    {'reason': 'bogus'}, {'mode': 'hybrid'}, {'search': 'x' * 201},
+    {'reason': 'bogus'}, {'mode': 'hybrid'}, {'search': 'x' * 201}, {'source': 'project'},
 ])
 def test_list_rejects_bad_filters(items_api, args):
     api, rpc, request = items_api

@@ -53,6 +53,18 @@ def _rpc_result(func, *args, **kwargs):
     return result, None
 
 
+# A join that adds nothing is not a failure: the due agents are already being evaluated, or none is due.
+_IDEMPOTENT_REASONS = ("already_in_job", "nothing_due")
+
+
+def _run_now_status(result: dict) -> int:
+    """200 when a job started or the agents joined the open one, or nothing new was needed; 409
+    otherwise (a job is full, or one is running and a new one cannot start)."""
+    if result.get("started") or result.get("joined") or result.get("reason") in _IDEMPOTENT_REASONS:
+        return 200
+    return 409
+
+
 def _user_id():
     try:
         return flask.g.auth.id
@@ -124,7 +136,7 @@ class AdminAPI(api_tools.APIModeHandler):  # pylint: disable=R0903
                 # Core keeps going after the request gives up, so the job may be committed and running.
                 body = {**body, "job_may_have_started": True}
             return body, status
-        return result, 200 if result.get("started") else 409
+        return result, _run_now_status(result)
 
 
 class API(api_tools.APIBase):  # pylint: disable=R0903
