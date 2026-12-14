@@ -29,6 +29,13 @@ DERIVED_TABLES = {
     "capability_vectors": "embeddings of entity names and descriptions, rebuilt by the platform",
 }
 
+# Tables of the metadata the platform rebuilds from the rest: no backup carries them. A migration proposal compares
+# them like any other declared table, so they are not hidden from it
+DECLARED_DERIVED_TABLES = {
+    "entity_discovery_checks": "results of the description check for capability discovery, rebuilt by the platform",
+    "entity_discovery_fills": "when a project's description check last completed, rebuilt by the platform",
+}
+
 
 def plan_missing_tables(connection, metadata):
     """ Tables of the metadata that create_all would create on this connection """
