@@ -141,11 +141,19 @@ class ScimService:
         if "active" in resource:
             row.active = protocol.bool_value(resource["active"])
         row.email = protocol.primary_email(resource)
-        self._link_account(row)
+        has_emails = any(isinstance(e, dict) and e.get("value") for e in resource.get("emails") or [])
+        self._link_account(row, sync_email=has_emails)
 
-    def _link_account(self, row):
+    def _link_account(self, row, sync_email=False):
         """ Link the SCIM user to the ELITEA account with its email; never create one here """
-        if row.elitea_user_id or not row.email:
+        if not row.email:
+            return
+        if row.elitea_user_id:
+            if sync_email:  # a userName fallback is not an email change
+                try:
+                    self.platform.sync_user_email(row.elitea_user_id, row.email)
+                except Exception:  # pylint: disable=W0703
+                    log.exception("SCIM: email of account %s not synced", row.elitea_user_id)
             return
         try:
             user = self.platform.find_user(row.email)
