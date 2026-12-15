@@ -145,7 +145,13 @@ class ScimService:
 
     def _link_account(self, row):
         """ Link the SCIM user to the ELITEA account with its email; never create one here """
-        if row.elitea_user_id or not row.email:
+        if not row.email:
+            return
+        if row.elitea_user_id:
+            try:
+                self.platform.sync_user_email(row.elitea_user_id, row.email)
+            except Exception:  # pylint: disable=W0703
+                log.exception("SCIM: email of account %s not synced", row.elitea_user_id)
             return
         try:
             user = self.platform.find_user(row.email)

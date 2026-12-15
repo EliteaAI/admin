@@ -23,6 +23,18 @@ class Platform:
         except Exception:  # pylint: disable=W0703
             return None
 
+    @staticmethod
+    def sync_user_email(user_id, email):
+        """ The IdP changed the user's email: carry it to the account, unless another account owns it """
+        email = email.lower()
+        if auth.get_user(user_id=user_id).get("email") == email:
+            return
+        owner = Platform.find_user(email)
+        if owner and owner["id"] != user_id:
+            log.warning("SCIM: email of user %s not changed to %s, it belongs to user %s", user_id, email, owner["id"])
+            return
+        auth.update_user(id_=user_id, email=email, audit_ctx=SCIM_AUDIT_CTX)
+
     def ensure_user(self, email):
         """ The account with this email, created (with its Keycloak user) like a manual add by email """
         user = self.find_user(email)
