@@ -40,6 +40,14 @@ def _now():
     return datetime.now(timezone.utc)
 
 
+def error_text(exc, limit=300) -> str:
+    """ One-line message for the UI: the last line of a traceback, else the whole text with whitespace collapsed """
+    text = str(exc)
+    if "Traceback (most recent call last)" in text:
+        text = next((line.strip() for line in reversed(text.splitlines()) if line.strip()), "")
+    return (" ".join(text.split()) or type(exc).__name__)[:limit]
+
+
 def effective_members(group_external_ids, direct, edges) -> dict:
     """ {group external id: set of user ids} with members of nested groups included, cycle-safe """
     result = {}
@@ -107,7 +115,7 @@ class ProjectSync:
             edges = fetch_children(external_ids)
         except Exception as exc:  # pylint: disable=W0703
             log.warning("SCIM: reading group nesting failed: %s", exc)
-            self._set_graph_status(str(exc)[:500])
+            self._set_graph_status(error_text(exc))
             self._audit("SCIM_GRAPH_FAILED", "graph", outcome="failed")
             return False
         self.set_edges(edges)
@@ -126,6 +134,15 @@ class ProjectSync:
             row.updated_at = _now()
             session.merge(row)
             session.commit()
+
+    def reset_graph_status(self):
+        """ Nesting turned off: no error and no 'last read' left to suggest it is still being read """
+        with self.get_session() as session:
+            row = session.get(ScimSetting, GRAPH_STATUS_KEY)
+            if row and row.value:
+                row.value = {"error": None, "last_attempt_at": None, "last_success_at": None}
+                row.updated_at = _now()
+                session.commit()
 
     def graph_status(self):
         with self.get_session() as session:
