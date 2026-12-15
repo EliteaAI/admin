@@ -12,7 +12,7 @@ from ...models.scim import TABLES, ScimSetting
 from . import graph, tokens
 from .guards import Guards
 from .platform import Platform
-from .projects import ProjectSync
+from .projects import ProjectSync, error_text
 from .service import ScimService
 
 API_PATH = "/api/v2/admin/scim/"
@@ -156,7 +156,7 @@ class ScimRuntime:
         except Exception as exc:  # pylint: disable=W0703
             return self.sync.pull_edges(lambda _ids, error=exc: (_ for _ in ()).throw(error))
         if fetch is None:
-            self.sync.clear_graph_error()
+            self.sync.reset_graph_status()
             return False   # nesting is off: groups sync flat with the last known edges (none by default)
         return self.sync.pull_edges(fetch)
 
@@ -164,7 +164,7 @@ class ScimRuntime:
         try:
             fetch = self._graph_fetcher()
         except Exception as exc:  # pylint: disable=W0703
-            return {"success": False, "message": str(exc)[:300]}
+            return {"success": False, "message": error_text(exc)}
         if fetch is None:
             return {"success": False, "message": "No Microsoft Entra app is selected"}
         ok = self.sync.pull_edges(fetch)
