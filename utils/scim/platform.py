@@ -25,13 +25,16 @@ class Platform:
 
     @staticmethod
     def sync_user_email(user_id, email):
-        """ The IdP changed the user's email: carry it to the account, unless another account owns it """
+        """ The IdP changed the user's email: carry it to the account, unless it is protected or another account owns it """
         email = email.lower()
         if auth.get_user(user_id=user_id).get("email") == email:
             return
+        if Platform.is_protected_account(user_id):
+            log.warning("SCIM: email of protected user %s not changed", user_id)
+            return
         owner = Platform.find_user(email)
         if owner and owner["id"] != user_id:
-            log.warning("SCIM: email of user %s not changed to %s, it belongs to user %s", user_id, email, owner["id"])
+            log.warning("SCIM: email of user %s not changed, it belongs to user %s", user_id, owner["id"])
             return
         auth.update_user(id_=user_id, email=email, audit_ctx=SCIM_AUDIT_CTX)
 
