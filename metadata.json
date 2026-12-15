@@ -1,6 +1,6 @@
 {
   "name": "Admin UI Plugin",
-  "version": "0.163",
+  "version": "0.164",
   "depends_on": [
     "shared",
     "auth"
