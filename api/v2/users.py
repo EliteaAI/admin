@@ -124,6 +124,14 @@ class API(api_tools.APIBase):  # pylint: disable=R0903
         if error:
             return {"msg": error}, 400
         project_users = self.module.get_users_roles_in_project(project_id, filter_system_user=True)
+        if not project_users:
+            # auth.list_users treats an empty id set as "no filter" and returns every platform user
+            guards = _scim_guards(self.module)
+            return {
+                "total": 0,
+                "rows": [],
+                "scim_managed": guards is not None and guards.is_linked(project_id),
+            }, 200
         all_users = auth.list_users(user_ids=set(project_users.keys()))
 
         needle = request.args.get("query", "").strip().casefold()
