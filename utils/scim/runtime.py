@@ -116,12 +116,13 @@ class ScimRuntime:
             self._stopped.wait(DEBOUNCE_S)
             self._wake.clear()
             try:
-                if self._pull_graph.is_set():
-                    self._pull_graph.clear()
-                    self.pull_nesting()
-                result = self.sync.sync_all(full=self._full.is_set())
-                self._full.clear()
-                log.info("SCIM project sync: %s", result)
+                with self.module.context.app.app_context():   # Project.query (vault, RPCs) needs it off-request
+                    if self._pull_graph.is_set():
+                        self._pull_graph.clear()
+                        self.pull_nesting()
+                    result = self.sync.sync_all(full=self._full.is_set())
+                    self._full.clear()
+                    log.info("SCIM project sync: %s", result)
             except Exception:  # pylint: disable=W0703
                 log.exception("SCIM project sync failed")
 
@@ -155,6 +156,7 @@ class ScimRuntime:
         except Exception as exc:  # pylint: disable=W0703
             return self.sync.pull_edges(lambda _ids, error=exc: (_ for _ in ()).throw(error))
         if fetch is None:
+            self.sync.clear_graph_error()
             return False   # nesting is off: groups sync flat with the last known edges (none by default)
         return self.sync.pull_edges(fetch)
 

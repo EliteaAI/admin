@@ -107,7 +107,8 @@ class ProjectSync:
             edges = fetch_children(external_ids)
         except Exception as exc:  # pylint: disable=W0703
             log.warning("SCIM: reading group nesting failed: %s", exc)
-            self._set_graph_status(str(exc)[:500])
+            lines = [line.strip() for line in str(exc).splitlines() if line.strip()]
+            self._set_graph_status((lines[-1] if lines else type(exc).__name__)[:300])
             self._audit("SCIM_GRAPH_FAILED", "graph", outcome="failed")
             return False
         self.set_edges(edges)
@@ -126,6 +127,14 @@ class ProjectSync:
             row.updated_at = _now()
             session.merge(row)
             session.commit()
+
+    def clear_graph_error(self):
+        with self.get_session() as session:
+            row = session.get(ScimSetting, GRAPH_STATUS_KEY)
+            if row and (row.value or {}).get("error"):
+                row.value = {**row.value, "error": None}
+                row.updated_at = _now()
+                session.commit()
 
     def graph_status(self):
         with self.get_session() as session:
