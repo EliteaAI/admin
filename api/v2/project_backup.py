@@ -93,6 +93,15 @@ def _full_stream(schema):
     )
 
 
+# A backup key the operator set but can not be used: the detail goes to the log only
+ENCRYPTION_MISCONFIGURED = "backup encryption is misconfigured on this setup, contact the administrator"
+
+
+def error_status(error):
+    """ HTTP status of a resolve_encryption error """
+    return 500 if error == ENCRYPTION_MISCONFIGURED else 400
+
+
 def resolve_encryption(policy, plain_requested=False):
     """ Decide whether this download is encrypted: (encrypt, key, error) """
     if policy == backup_crypto.POLICY_DISABLED:
@@ -107,7 +116,7 @@ def resolve_encryption(policy, plain_requested=False):
         key = backup_crypto.export_key()
     except backup_crypto.BackupKeyError as exc:
         log.error("project_backup: %s", exc)
-        return False, None, str(exc)
+        return False, None, ENCRYPTION_MISCONFIGURED
     #
     if key is None:
         if policy == backup_crypto.POLICY_REQUIRED:
@@ -414,7 +423,7 @@ class AdminAPI(api_tools.APIModeHandler):  # pylint: disable=R0903
             backup_crypto.handler_policy(self), _plain_requested(),
         )
         if error is not None:
-            return {"ok": False, "error": error}, 400
+            return {"ok": False, "error": error}, error_status(error)
         #
         include_skill_files = _requested_skill_files()
         if include_skill_files is None:
@@ -480,7 +489,7 @@ class PromptLibAPI(api_tools.APIModeHandler):  # pylint: disable=R0903
         #
         encrypt, master_key, error = resolve_encryption(backup_crypto.handler_policy(self))
         if error is not None:
-            return {"ok": False, "error": error}, 400
+            return {"ok": False, "error": error}, error_status(error)
         #
         include_chats = _requested_chats()
         if include_chats is None:

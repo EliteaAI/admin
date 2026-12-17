@@ -270,7 +270,9 @@ def test_weak_backup_key_fails_the_export(backup_api, monkeypatch):
     monkeypatch.setattr(backup_api.backup_crypto, "export_key", weak, raising=False)
     encrypt, key, error = backup_api.resolve_encryption("enabled")
     assert (encrypt, key) == (False, None)
-    assert "BACKUP_ENCRYPTION_KEY" in error
+    # A server misconfiguration: generic message and 5xx for the caller, detail only in the log
+    assert "BACKUP_ENCRYPTION_KEY" not in error
+    assert backup_api.error_status(error) == 500
 
 
 def test_required_policy_without_any_key_names_the_backup_key(backup_api, monkeypatch):
@@ -366,9 +368,33 @@ def test_short_backup_key_does_not_block_a_matching_master_key(crypto):
 def test_key_selection_works_with_a_shared_plugin_without_header_key_id(crypto, monkeypatch, backup):
     crypto.use(Setup(master=MASTER_A, backup=backup))
     data, key = _export(crypto)
-    monkeypatch.delattr(crypto.ac.Envelope, "header_key_id")
+    # shared 0.69: neither the header reader nor the key policy exists yet
+    for name in ("header_key_id", "select_key"):
+        monkeypatch.delattr(crypto.ac.Envelope, name)
+    for name in ("export_key", "restore_keys", "BackupKeyError"):
+        monkeypatch.delattr(crypto.ac, name)
     crypto.use(Setup(master=MASTER_A, backup=BACKUP_K2, previous=backup))
     assert crypto.bc.select_restore_key(data[:65536]) == key
     crypto.use(Setup(master=MASTER_B, backup=BACKUP_K2))
     with pytest.raises(crypto.ac.EnvelopeKeyMismatch):
         crypto.bc.select_restore_key(data[:65536])
+
+
+@pytest.mark.parametrize("unset", ["", None, "None"], ids=["empty", "missing", "yaml null as str"])
+def test_unset_previous_key_is_optional(crypto, unset):
+    crypto.use(Setup(master=MASTER_A, backup=BACKUP_K1, previous=unset))
+    data, _ = _export(crypto)
+    assert crypto.bc.restore_keys() == [_as_bytes(BACKUP_K1), MASTER_A]
+    assert _restore(crypto, data) == PAYLOAD
+    assert not crypto.logged
+
+
+@pytest.mark.parametrize("delegate", [True, False], ids=["shared policy", "local fallback"])
+def test_unset_previous_key_is_optional_in_both_code_paths(crypto, monkeypatch, delegate):
+    if not delegate:
+        for name in ("header_key_id", "select_key"):
+            monkeypatch.delattr(crypto.ac.Envelope, name)
+        for name in ("export_key", "restore_keys", "BackupKeyError"):
+            monkeypatch.delattr(crypto.ac, name)
+    crypto.use(Setup(master=MASTER_A, backup=BACKUP_K1, previous="None"))
+    assert crypto.bc.restore_keys() == [_as_bytes(BACKUP_K1), MASTER_A]

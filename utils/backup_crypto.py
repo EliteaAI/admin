@@ -68,8 +68,13 @@ MIN_KEY_LENGTH = 32
 BACKUP_KEY_NAMES = ("BACKUP_ENCRYPTION_KEY", "BACKUP_ENCRYPTION_KEY_PREVIOUS")
 
 
-class BackupKeyError(ValueError):
+class _LocalBackupKeyError(ValueError):
     """ A backup key is configured but can not be used """
+
+
+# The key policy lives in the shared plugin (also used by chat export); the
+# copy below only serves a shared plugin older than it
+BackupKeyError = getattr(artifact_crypto, "BackupKeyError", _LocalBackupKeyError)
 
 
 def _configured_key(name):
@@ -77,7 +82,8 @@ def _configured_key(name):
     from tools import config as pylon_config  # pylint: disable=E0401,C0415
     #
     value = getattr(pylon_config, name, None)
-    if not value:
+    # An unquoted empty YAML value reaches the config as None, which its "str" type turns into "None"
+    if not value or value == "None":
         return None
     return value if isinstance(value, bytes) else str(value).encode("utf-8")
 
@@ -88,6 +94,9 @@ def _weak_key_message(name):
 
 def export_key():
     """ The key new backups are encrypted with, None when the setup has none """
+    shared_export_key = getattr(artifact_crypto, "export_key", None)
+    if shared_export_key is not None:
+        return shared_export_key()
     name = BACKUP_KEY_NAMES[0]
     key = _configured_key(name)
     if key is None:
@@ -108,6 +117,9 @@ def _weak_backup_keys():
 
 def restore_keys():
     """ Keys a backup may have been encrypted with, in order of preference """
+    shared_restore_keys = getattr(artifact_crypto, "restore_keys", None)
+    if shared_restore_keys is not None:
+        return shared_restore_keys()
     weak = _weak_backup_keys()
     keys = []
     for name in BACKUP_KEY_NAMES:
@@ -142,6 +154,9 @@ def _key_matches(key, head):
 
 def select_restore_key(head):
     """ The configured key an encrypted backup was made with, read from its header """
+    shared_select_key = getattr(BACKUP_ENVELOPE, "select_key", None)
+    if shared_select_key is not None:
+        return shared_select_key(head)
     keys = restore_keys()
     header_key_id = getattr(BACKUP_ENVELOPE, "header_key_id", None)
     if header_key_id is not None:

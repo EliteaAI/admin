@@ -231,6 +231,12 @@ def apply_uploaded_backup(  # pylint: disable=R0911,R0912,R0913,R0914,R0915
     if encrypted:
         try:
             backup_key = backup_crypto.select_restore_key(head)
+        except backup_crypto.BackupKeyError as exc:
+            log.error("project_restore: %s", exc)
+            return {
+                "ok": False,
+                "error": "backup encryption is misconfigured on this setup, contact the administrator",
+            }, 500
         except ValueError as exc:
             log.warning("project_restore: rejected artifact for %s: %s", schema, exc)
             return {"ok": False, "error": str(exc)}, 400
