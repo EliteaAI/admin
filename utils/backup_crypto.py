@@ -18,14 +18,18 @@
 """ Authenticated encryption for project backup artifacts
 
 A backup is wrapped in the shared AES-256-GCM envelope (tools.artifact_crypto)
-keyed from SECRETS_MASTER_KEY, so it can only be read back on a setup holding
-the same master key. Restore therefore accepts platform-produced artifacts
-only: a hand-written .sql file carries no valid tag and is refused before a
-single statement is parsed.
+keyed from BACKUP_ENCRYPTION_KEY, or from SECRETS_MASTER_KEY when no backup key
+is set. Setups sharing a backup key can restore each other's backups. Restore
+picks the key whose fingerprint the envelope header names: the backup key, the
+previous backup key (rotation) or the master key (older backups). It accepts
+platform-produced artifacts only: a hand-written .sql file carries no valid tag
+and is refused before a single statement is parsed.
 
 The magic and HKDF info strings below are part of the on-disk format: changing
 them makes every existing backup unreadable.
 """
+
+from pylon.core.tools import log  # pylint: disable=E0611,E0401
 
 from tools import artifact_crypto  # pylint: disable=E0401
 
@@ -59,6 +63,108 @@ is_encrypted = BACKUP_ENVELOPE.is_encrypted
 iter_encrypt = BACKUP_ENVELOPE.iter_encrypt
 iter_decrypt = BACKUP_ENVELOPE.iter_decrypt
 wrap_decrypt = BACKUP_ENVELOPE.wrap_decrypt
+
+MIN_KEY_LENGTH = 32
+BACKUP_KEY_NAMES = ("BACKUP_ENCRYPTION_KEY", "BACKUP_ENCRYPTION_KEY_PREVIOUS")
+
+
+class BackupKeyError(ValueError):
+    """ A backup key is configured but can not be used """
+
+
+def _configured_key(name):
+    """ A backup key from the config as bytes, None when unset """
+    from tools import config as pylon_config  # pylint: disable=E0401,C0415
+    #
+    value = getattr(pylon_config, name, None)
+    if not value:
+        return None
+    return value if isinstance(value, bytes) else str(value).encode("utf-8")
+
+
+def _weak_key_message(name):
+    return "{} is shorter than {} characters".format(name, MIN_KEY_LENGTH)
+
+
+def export_key():
+    """ The key new backups are encrypted with, None when the setup has none """
+    name = BACKUP_KEY_NAMES[0]
+    key = _configured_key(name)
+    if key is None:
+        return configured_master_key()
+    # No fallback to the master key: the backup would silently stop being portable
+    if len(key) < MIN_KEY_LENGTH:
+        raise BackupKeyError(_weak_key_message(name) + ", backups can not be encrypted")
+    return key
+
+
+def _weak_backup_keys():
+    """ Names of the backup keys that are set but too short to use """
+    return [
+        name for name in BACKUP_KEY_NAMES
+        if _configured_key(name) is not None and len(_configured_key(name)) < MIN_KEY_LENGTH
+    ]
+
+
+def restore_keys():
+    """ Keys a backup may have been encrypted with, in order of preference """
+    weak = _weak_backup_keys()
+    keys = []
+    for name in BACKUP_KEY_NAMES:
+        if name in weak:
+            log.error("backup_crypto: %s, ignored for restore", _weak_key_message(name))
+            continue
+        keys.append(_configured_key(name))
+    keys.append(configured_master_key())
+    #
+    unique = []
+    for key in keys:
+        if key is not None and key not in unique:
+            unique.append(key)
+    return unique
+
+
+def _key_matches(key, head):
+    """ Whether the header names this key; for a shared plugin without header_key_id
+
+    iter_decrypt compares the header fingerprint before it decrypts a frame, so
+    a mismatch is the only error that means "another key". Any other error is
+    reported again, with its own message, when the head is inspected.
+    """
+    try:
+        next(iter_decrypt(iter([head]), key), None)
+    except artifact_crypto.EnvelopeKeyMismatch:
+        return False
+    except ValueError:
+        return True
+    return True
+
+
+def select_restore_key(head):
+    """ The configured key an encrypted backup was made with, read from its header """
+    keys = restore_keys()
+    header_key_id = getattr(BACKUP_ENVELOPE, "header_key_id", None)
+    if header_key_id is not None:
+        fingerprint = header_key_id(head)
+        matches = lambda key: key_id(key) == fingerprint  # pylint: disable=C3001
+    else:
+        matches = lambda key: _key_matches(key, head)  # pylint: disable=C3001
+    #
+    for key in keys:
+        if matches(key):
+            return key
+    #
+    # A key that is set but unusable is the likely cause, not a missing or different key
+    weak = _weak_backup_keys()
+    if weak:
+        raise BackupKeyError(_weak_key_message(weak[0]) + ", it can not be used for restore")
+    if not keys:
+        raise ValueError("this backup is encrypted but no backup encryption key is configured on this setup")
+    #
+    raise artifact_crypto.EnvelopeKeyMismatch(
+        "this backup was encrypted with a different key; set BACKUP_ENCRYPTION_KEY "
+        "(or BACKUP_ENCRYPTION_KEY_PREVIOUS) to the backup key of the source setup"
+    )
 
 
 def resolve_policy(config):

@@ -44,7 +44,7 @@ PACKAGE = "restore_worker_utils"
 log = logging.getLogger("project_restore_worker")
 
 
-def _install_stand_ins(master_key):
+def _install_stand_ins():
     """ pylon.core.tools.log and tools.{artifact_crypto,config} for the utils """
     pylon_tools = types.ModuleType("pylon.core.tools")
     pylon_tools.log = log
@@ -53,7 +53,8 @@ def _install_stand_ins(master_key):
     sys.modules["pylon.core.tools"] = pylon_tools
     #
     tools = types.ModuleType("tools")
-    tools.config = types.SimpleNamespace(SECRETS_MASTER_KEY=master_key)
+    # The worker decrypts with the key in its payload, never one from the config
+    tools.config = types.SimpleNamespace()
     sys.modules["tools"] = tools
     sys.modules["tools.config"] = tools.config
     #
@@ -87,8 +88,7 @@ def main():
         format="%(asctime)s - %(levelname)8s - project_restore_worker - %(message)s",
     )
     payload = json.loads(sys.stdin.readline())
-    master_key = payload.get("master_key")
-    _install_stand_ins(master_key)
+    _install_stand_ins()
     runner = _load_utils()
     #
     # Nothing else may write to stdout: it is the storage channel

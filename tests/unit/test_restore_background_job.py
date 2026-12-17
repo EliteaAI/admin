@@ -472,7 +472,7 @@ class TestWorkerProcess:
         code = (
             "import sys, runpy; sys.argv=['w']; "
             "m = runpy.run_path({!r}, run_name='restore_worker_probe'); "
-            "m['_install_stand_ins'](None); r = m['_load_utils'](); "
+            "m['_install_stand_ins'](); r = m['_load_utils'](); "
             "print('gevent' in sys.modules, hasattr(r, 'run_worker'))"
         ).format(str(worker))
         output = subprocess.run([sys.executable, "-I", "-c", code], capture_output=True, text=True, check=True)
@@ -588,7 +588,7 @@ class TestReviewFixes:
         worker_script.write_text(
             "import os, runpy, time\n"
             "m = runpy.run_path({worker!r}, run_name='probe')\n"
-            "m['_install_stand_ins'](None)\n"
+            "m['_install_stand_ins']()\n"
             "m['_load_utils']().watch_parent(interval=0.2)\n"
             "open({pidfile!r}, 'w').write(str(os.getpid()))\n"
             "time.sleep(30)\n".format(worker=str(UTILS_PATH / "restore_worker.py"), pidfile=str(pidfile))

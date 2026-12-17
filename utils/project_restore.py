@@ -564,7 +564,7 @@ def inspect_head(head, master_key, with_text=False):
     if encrypted:
         if master_key is None:
             raise ValueError(
-                "this backup is encrypted but SECRETS_MASTER_KEY is not configured on this setup"
+                "this backup is encrypted but no backup encryption key is configured on this setup"
             )
         plain = bytearray()
         try:
