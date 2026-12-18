@@ -93,8 +93,17 @@ def _full_stream(schema):
     )
 
 
+# A backup key the operator set but can not be used: the detail goes to the log only
+ENCRYPTION_MISCONFIGURED = "backup encryption is misconfigured on this setup, contact the administrator"
+
+
+def error_status(error):
+    """ HTTP status of a resolve_encryption error """
+    return 500 if error == ENCRYPTION_MISCONFIGURED else 400
+
+
 def resolve_encryption(policy, plain_requested=False):
-    """ Decide whether this download is encrypted: (encrypt, master_key, error) """
+    """ Decide whether this download is encrypted: (encrypt, key, error) """
     if policy == backup_crypto.POLICY_DISABLED:
         return False, None, None
     #
@@ -103,19 +112,23 @@ def resolve_encryption(policy, plain_requested=False):
             return False, None, "unencrypted backups are not allowed on this setup"
         return False, None, None
     #
-    master_key = backup_crypto.configured_master_key()
+    try:
+        key = backup_crypto.export_key()
+    except backup_crypto.BackupKeyError as exc:
+        log.error("project_backup: %s", exc)
+        return False, None, ENCRYPTION_MISCONFIGURED
     #
-    if master_key is None:
+    if key is None:
         if policy == backup_crypto.POLICY_REQUIRED:
-            return False, None, "SECRETS_MASTER_KEY is not configured, " \
+            return False, None, "neither BACKUP_ENCRYPTION_KEY nor SECRETS_MASTER_KEY is configured, " \
                                 "backups can not be encrypted"
-        # A setup without a master key keeps working as before
+        # A setup without any key keeps working as before
         log.warning(
-            "project_backup: SECRETS_MASTER_KEY is not set, exporting unencrypted",
+            "project_backup: no backup encryption key is set, exporting unencrypted",
         )
         return False, None, None
     #
-    return True, master_key, None
+    return True, key, None
 
 
 def _storage_client(project_id):
@@ -354,8 +367,8 @@ class AdminAPI(api_tools.APIModeHandler):  # pylint: disable=R0903
                     "A safe backup of a project with skill files is a ZIP that also "
                     "carries the stored skill files (.zip instead of .sql). "
                     "The artifact is encrypted with a key derived from this setup's "
-                    "SECRETS_MASTER_KEY and downloads as .sql.enc or .zip.enc; it can only be "
-                    "restored where that master key matches.",
+                    "BACKUP_ENCRYPTION_KEY (SECRETS_MASTER_KEY when unset) and downloads as "
+                    ".sql.enc or .zip.enc; it can only be restored where that key is configured.",
         parameters=[
             {"name": "project_id", "in": "path", "schema": {"type": "integer"},
              "description": "Project ID to back up."},
@@ -368,7 +381,7 @@ class AdminAPI(api_tools.APIModeHandler):  # pylint: disable=R0903
              "schema": {"type": "boolean", "default": True},
              "description": "Pass false to download a plain .sql or .zip artifact instead of an "
                             "encrypted .sql.enc or .zip.enc one, e.g. to move a backup to a setup "
-                            "with a different SECRETS_MASTER_KEY. Refused when the "
+                            "that does not share the backup key. Refused when the "
                             "platform requires encrypted backups."},
             {"name": "include_skill_files", "in": "query",
              "schema": {"type": "string", "enum": [option.value for option in skill_files_backup.SkillFilesOption],
@@ -404,13 +417,13 @@ class AdminAPI(api_tools.APIModeHandler):  # pylint: disable=R0903
         #
         # Opting out of encryption stays here: this permission already grants a
         # raw pg_dump, so it exposes nothing new, and it is the way a backup
-        # reaches a setup with a different SECRETS_MASTER_KEY.
+        # reaches a setup that does not share the backup key.
         #
         encrypt, master_key, error = resolve_encryption(
             backup_crypto.handler_policy(self), _plain_requested(),
         )
         if error is not None:
-            return {"ok": False, "error": error}, 400
+            return {"ok": False, "error": error}, error_status(error)
         #
         include_skill_files = _requested_skill_files()
         if include_skill_files is None:
@@ -434,8 +447,8 @@ class PromptLibAPI(api_tools.APIModeHandler):  # pylint: disable=R0903
                     "A safe backup of a project with skill files is a ZIP that also "
                     "carries the stored skill files (.zip instead of .sql). "
                     "The artifact is encrypted with a key derived from this setup's "
-                    "SECRETS_MASTER_KEY and downloads as .sql.enc or .zip.enc; it can only be "
-                    "restored where that master key matches.",
+                    "BACKUP_ENCRYPTION_KEY (SECRETS_MASTER_KEY when unset) and downloads as "
+                    ".sql.enc or .zip.enc; it can only be restored where that key is configured.",
         parameters=[
             {"name": "project_id", "in": "path", "schema": {"type": "integer"},
              "description": "Project ID to back up."},
@@ -476,7 +489,7 @@ class PromptLibAPI(api_tools.APIModeHandler):  # pylint: disable=R0903
         #
         encrypt, master_key, error = resolve_encryption(backup_crypto.handler_policy(self))
         if error is not None:
-            return {"ok": False, "error": error}, 400
+            return {"ok": False, "error": error}, error_status(error)
         #
         include_chats = _requested_chats()
         if include_chats is None:

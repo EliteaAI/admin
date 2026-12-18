@@ -223,17 +223,23 @@ def apply_uploaded_backup(  # pylint: disable=R0911,R0912,R0913,R0914,R0915
     #
     # The envelope is checked on raw bytes, before anything is decoded: a
     # successful decrypt is what proves the artifact came from a setup holding
-    # this SECRETS_MASTER_KEY, so nothing downstream ever sees a hand-written
-    # file. The first frame is verified here, every other one in the task.
+    # one of this setup's backup keys, so nothing downstream ever sees a
+    # hand-written file. The first frame is verified here, every other one in the task.
     #
     encrypted = backup_crypto.is_encrypted(head[:len(backup_crypto.ENVELOPE_MAGIC)])
-    master_key = backup_crypto.configured_master_key()
-    if encrypted and master_key is None:
-        return {
-            "ok": False,
-            "error": "this backup is encrypted but SECRETS_MASTER_KEY is not "
-                     "configured on this setup",
-        }, 400
+    backup_key = None
+    if encrypted:
+        try:
+            backup_key = backup_crypto.select_restore_key(head)
+        except backup_crypto.BackupKeyError as exc:
+            log.error("project_restore: %s", exc)
+            return {
+                "ok": False,
+                "error": "backup encryption is misconfigured on this setup, contact the administrator",
+            }, 500
+        except ValueError as exc:
+            log.warning("project_restore: rejected artifact for %s: %s", schema, exc)
+            return {"ok": False, "error": str(exc)}, 400
     if not encrypted and policy == backup_crypto.POLICY_REQUIRED:
         return {
             "ok": False,
@@ -242,7 +248,7 @@ def apply_uploaded_backup(  # pylint: disable=R0911,R0912,R0913,R0914,R0915
         }, 400
     #
     try:
-        artifact, head_text = inspect_head(head, master_key, with_text=True)
+        artifact, head_text = inspect_head(head, backup_key, with_text=True)
     except ValueError as exc:
         log.warning("project_restore: rejected artifact for %s: %s", schema, exc)
         return {"ok": False, "error": str(exc)}, 400
@@ -417,7 +423,7 @@ def apply_uploaded_backup(  # pylint: disable=R0911,R0912,R0913,R0914,R0915
                 "max_archive_bytes": module.restore_settings["max_archive_bytes"],
                 "lock_timeout": module.restore_settings["lock_timeout"],
             },
-            "master_key": master_key.decode("utf-8") if isinstance(master_key, bytes) else master_key,
+            "backup_key": backup_key.decode("utf-8") if isinstance(backup_key, bytes) else backup_key,
             "with_storage": kind == KIND_SAFE,
         }
         try:
@@ -472,8 +478,9 @@ class AdminAPI(api_tools.APIModeHandler):  # pylint: disable=R0903
         description="Restore a backup produced by the project backup endpoint into a "
                     "project schema. Upload the .sql.enc or .zip.enc (or plain .sql / .zip) file as multipart "
                     "form field 'file'. An encrypted artifact is decrypted and verified "
-                    "with a key derived from this setup's SECRETS_MASTER_KEY, so only "
-                    "artifacts produced by a setup sharing that key can be restored. "
+                    "with a key derived from this setup's BACKUP_ENCRYPTION_KEY, "
+                    "BACKUP_ENCRYPTION_KEY_PREVIOUS or SECRETS_MASTER_KEY, so only "
+                    "artifacts produced by a setup sharing one of those keys can be restored. "
                     "Without 'tables' the whole artifact is applied (full restore); with "
                     "'tables' only the listed tables are applied (partial restore). "
                     "In the default 'safe' mode the artifact is applied statement by "
@@ -526,8 +533,9 @@ class PromptLibAPI(api_tools.APIModeHandler):  # pylint: disable=R0903
         description="Restore a redacted (safe) backup into this project. Upload the "
                     ".sql.enc or .zip.enc (or plain .sql / .zip) file as multipart form field 'file'. An encrypted "
                     "artifact is decrypted and verified with a key derived from this "
-                    "setup's SECRETS_MASTER_KEY, so only artifacts produced by a setup "
-                    "sharing that key can be restored. Only the 'safe' mode is "
+                    "setup's BACKUP_ENCRYPTION_KEY, BACKUP_ENCRYPTION_KEY_PREVIOUS or "
+                    "SECRETS_MASTER_KEY, so only artifacts produced by a setup sharing "
+                    "one of those keys can be restored. Only the 'safe' mode is "
                     "available here, so only redacted project backups are accepted; raw "
                     "pg_dump restores stay in the administration API. "
                     "An artifact taken from another project is rejected unless "

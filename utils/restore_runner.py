@@ -454,6 +454,12 @@ def _connect(database):
     )
 
 
+def _payload_key(payload):
+    """ The key the API selected for this job's artifact, None for a plain one """
+    key = payload.get("backup_key")
+    return key.encode("utf-8") if isinstance(key, str) else key
+
+
 def run_worker(payload, storage_client):
     """ Worker body: runs in restore_worker.py, returns the exit status """
     job_id = payload["job_id"]
@@ -479,7 +485,7 @@ def run_worker(payload, storage_client):
         connection = _connect(database)
         try:
             body = apply_job(
-                connection, job, spool_path, backup_crypto.configured_master_key(),
+                connection, job, spool_path, _payload_key(payload),
                 storage_client,
                 max_archive_bytes=settings["max_archive_bytes"],
                 database=database,
