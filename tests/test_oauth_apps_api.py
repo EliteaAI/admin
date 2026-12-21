@@ -94,6 +94,8 @@ def test_providers_are_forwarded_from_the_owner():
             method.decorator_list = []
     catalog = [{'id': 'microsoft_entra', 'credential_types': [{'type': 'teams', 'options': []}]}]
     namespace = {'api_tools': NS(APIModeHandler=object),
-                 '_call': lambda name: (catalog, None) if name == 'oauth_apps_admin_providers' else (None, None)}
+                 '_call': lambda name: (catalog, None) if name == 'oauth_apps_admin_providers' else (None, None),
+                 '_public_project_id': lambda: 1}
     exec(compile(ast.Module(body, []), str(path), 'exec'), namespace)
-    assert namespace['AdminAPI']().get() == ({'total': 1, 'rows': catalog}, 200)
+    # #7923: the public project id lets the form label it "Public — all projects"
+    assert namespace['AdminAPI']().get() == ({'total': 1, 'rows': catalog, 'public_project_id': 1}, 200)
