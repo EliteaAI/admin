@@ -6,6 +6,9 @@ schemas, so the app dialog renders whatever the SDK offers without naming creden
 from tools import auth, api_tools, register_openapi
 
 from .oauth_apps import _VIEW_ROLES, _call
+from .permissions import PublicProjectAPI
+
+_public_project_id = PublicProjectAPI._get_public_project_id
 
 
 class AdminAPI(api_tools.APIModeHandler):
@@ -21,7 +24,8 @@ class AdminAPI(api_tools.APIModeHandler):
     })
     def get(self):
         result, error = _call('oauth_apps_admin_providers')
-        return error or ({'total': len(result), 'rows': result}, 200)
+        # The form labels this project "Public — all projects": an app on it applies everywhere (#7923)
+        return error or ({'total': len(result), 'rows': result, 'public_project_id': _public_project_id()}, 200)
 
 
 class API(api_tools.APIBase):
