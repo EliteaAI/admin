@@ -163,6 +163,43 @@ def partition_names(connection, schema):
         return sorted(row[0] for row in cursor.fetchall())
 
 
+def _guard_truncate(cursor, schema, name):
+    # A statement trigger on the parent does not fire for TRUNCATE of a partition
+    cursor.execute(sql.SQL(
+        "CREATE OR REPLACE TRIGGER admin_lifecycle_audit_no_truncate"
+        " BEFORE TRUNCATE ON {child} FOR EACH STATEMENT EXECUTE FUNCTION {guard}()"
+    ).format(child=_ident(schema, name), guard=_ident(schema, GUARD_FUNCTION)))
+
+
+def wrong_bounds(connection, schema):
+    """ {partition: bounds} of partitions not covering exactly the UTC month in their name """
+    with connection.cursor() as cursor:
+        # pg_get_expr prints bounds in the session time zone
+        cursor.execute("SET LOCAL TIME ZONE 'UTC'")
+        cursor.execute(
+            "SELECT c.relname, pg_get_expr(c.relpartbound, c.oid) FROM pg_inherits i"
+            " JOIN pg_class c ON c.oid = i.inhrelid"
+            " JOIN pg_class p ON p.oid = i.inhparent"
+            " JOIN pg_namespace n ON n.oid = p.relnamespace"
+            " WHERE n.nspname = %s AND p.relname = %s ORDER BY c.relname",
+            (schema, EVENT_TABLE),
+        )
+        rows = cursor.fetchall()
+    connection.commit()
+    return {name: bounds for name, bounds in rows if bounds != _expected_bounds(name)}
+
+
+def _expected_bounds(name):
+    try:
+        year, month = _month_of(name)
+        if name != partition_name(year, month):
+            return None
+        start, end = (datetime.date(*value, 1) for value in ((year, month), next_month(year, month)))
+    except ValueError:
+        return None
+    return f"FOR VALUES FROM ('{start} 00:00:00+00') TO ('{end} 00:00:00+00')"
+
+
 def ensure_partitions(connection, schema, from_month, to_month):
     """ Create the missing monthly partitions in [from_month, to_month]; bounds are UTC; commits
 
@@ -182,11 +219,7 @@ def ensure_partitions(connection, schema, from_month, to_month):
             cursor.execute(sql.SQL(
                 "CREATE TABLE IF NOT EXISTS {child} PARTITION OF {parent} FOR VALUES FROM (%s) TO (%s)"
             ).format(child=_ident(schema, name), parent=_ident(schema, EVENT_TABLE)), (start, end))
-            # A statement trigger on the parent does not fire for TRUNCATE of a partition
-            cursor.execute(sql.SQL(
-                "CREATE OR REPLACE TRIGGER admin_lifecycle_audit_no_truncate"
-                " BEFORE TRUNCATE ON {child} FOR EACH STATEMENT EXECUTE FUNCTION {guard}()"
-            ).format(child=_ident(schema, name), guard=_ident(schema, GUARD_FUNCTION)))
+            _guard_truncate(cursor, schema, name)
             created.append(name)
             current = next_month(*current)
     connection.commit()
@@ -223,6 +256,9 @@ def ensure_schema(connection, schema, today=None, ahead_months=2):
             meta=_ident(schema, META_TABLE),
             guard=_ident(schema, GUARD_FUNCTION),
         ))
+        # Partitions created by hand lack it
+        for name in partition_names(connection, schema):
+            _guard_truncate(cursor, schema, name)
     connection.commit()
     return ensure_lookahead(connection, schema, today=today, ahead_months=ahead_months)
 

@@ -42,6 +42,12 @@ DEFAULTS = {
 
 REPAIR_INTERVAL_SECONDS = 60
 
+# (name, cron, rpc_func)
+SCHEDULES = (
+    ("lifecycle_audit_ensure_partitions", "17 3 * * *", "admin_lifecycle_audit_ensure_partitions"),
+    ("lifecycle_audit_apply_retention", "43 3 1 * *", "admin_lifecycle_audit_apply_retention"),
+)
+
 
 @contextlib.contextmanager
 def _raw_connection():
@@ -140,12 +146,7 @@ class Method:  # pylint: disable=E1101,R0903
     # Maintenance
     #
 
-    # @web.rpc handlers are not module attributes in pylon: each RPC wraps a @web.method doing the work
-
-    @web.rpc("admin_lifecycle_audit_ensure_partitions")
-    def _lifecycle_audit_ensure_partitions_rpc(self, **kwargs):
-        _ = kwargs
-        return self.lifecycle_audit_ensure_partitions()
+    # RPC wrappers live in rpc/lifecycle_audit.py: pylon never registers @web.rpc declared in methods/
 
     @web.method()
     def lifecycle_audit_ensure_partitions(self):
@@ -160,17 +161,20 @@ class Method:  # pylint: disable=E1101,R0903
 
     @web.method()
     def lifecycle_audit_provision(self):
-        """ Tables, indexes, triggers and partitions (lifecycle_audit_provision admin task) """
+        """ Create or repair the audit storage and turn its schedules on (lifecycle_audit_provision admin task) """
         with _raw_connection() as connection:
-            return la.store.ensure_schema(
+            # Before ensure_schema: wrong bounds may overlap a month it has to create
+            wrong_bounds = la.store.wrong_bounds(connection, c.POSTGRES_SCHEMA)
+            if wrong_bounds:
+                log.warning("Lifecycle audit: partitions with wrong bounds, fix by hand: %s", wrong_bounds)
+            created = la.store.ensure_schema(
                 connection, c.POSTGRES_SCHEMA,
                 ahead_months=self.lifecycle_audit_config["partition_ahead_months"],
             )
-
-    @web.rpc("admin_lifecycle_audit_apply_retention")
-    def _lifecycle_audit_apply_retention_rpc(self, **kwargs):
-        _ = kwargs
-        return self.lifecycle_audit_apply_retention()
+        self.lifecycle_audit_register_schedules()
+        for name, _, _ in SCHEDULES:
+            self.context.rpc_manager.timeout(5).scheduling_update_schedule(name=name, active=True)
+        return {"created": created, "wrong_bounds": wrong_bounds}
 
     @web.method()
     def lifecycle_audit_apply_retention(self):
@@ -184,11 +188,6 @@ class Method:  # pylint: disable=E1101,R0903
         if expired:
             log.info("Lifecycle audit retention: %s %s", "detached" if config["retention_keep_detached"] else "dropped", expired)
         return expired
-
-    @web.rpc("admin_lifecycle_audit_drain")
-    def _lifecycle_audit_drain_rpc(self, **kwargs):
-        _ = kwargs
-        return self.lifecycle_audit_drain()
 
     @web.method()
     def lifecycle_audit_drain(self):
@@ -221,10 +220,7 @@ class Method:  # pylint: disable=E1101,R0903
     @web.method()
     def lifecycle_audit_register_schedules(self):
         """ Daily partition lookahead, monthly retention """
-        for name, cron, rpc_func in (
-                ("lifecycle_audit_ensure_partitions", "17 3 * * *", "admin_lifecycle_audit_ensure_partitions"),
-                ("lifecycle_audit_apply_retention", "43 3 1 * *", "admin_lifecycle_audit_apply_retention"),
-        ):
+        for name, cron, rpc_func in SCHEDULES:
             try:
                 self.context.rpc_manager.timeout(5).scheduling_create_if_not_exists({
                     "name": name, "cron": cron, "rpc_func": rpc_func, "rpc_kwargs": {}, "active": True,
