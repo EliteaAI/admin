@@ -521,7 +521,7 @@ def propose_migrations(*args, **kwargs):  # pylint: disable=R0914
 
 
 def lifecycle_audit_provision(*args, **kwargs):
-    """Create the lifecycle audit tables, indexes, triggers and partitions (#7504). Idempotent. No params."""
+    """Create or repair the lifecycle audit tables, triggers, partitions and schedules. Idempotent. No params."""
     #
     with make_logger() as log:
         log.info("Starting")
@@ -530,8 +530,14 @@ def lifecycle_audit_provision(*args, **kwargs):
         try:
             from tools import this  # pylint: disable=C0415,E0401
             #
-            created = this.for_module("admin").module.lifecycle_audit_provision()
-            log.info("Partitions ensured: %s", created)
+            result = this.for_module("admin").module.lifecycle_audit_provision()
+            log.info("Partitions created: %s", result["created"])
+            if result["wrong_bounds"]:
+                log.warning("Partitions with wrong bounds, fix by hand: %s", result["wrong_bounds"])
+            if result["schedules_activated"]:
+                log.info("Schedules are active")
+            else:
+                log.info("Schedules left as they are: lifecycle_audit.enabled is false")
         except:  # pylint: disable=W0702
             log.exception("Got exception, stopping")
         #

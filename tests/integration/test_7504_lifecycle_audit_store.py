@@ -132,6 +132,54 @@ def test_ensure_schema_is_idempotent_and_keeps_coverage_date(conn):
     assert "admin_lifecycle_audit_event_202702" in la.store.partition_names(conn, SCHEMA)
 
 
+# --- repair of partitions created by hand (EL-8060) --------------------------------
+
+def add_partition(conn, suffix, bounds):
+    with conn.cursor() as cursor:
+        cursor.execute(
+            f"CREATE TABLE centry.admin_lifecycle_audit_event_{suffix}"
+            f" PARTITION OF centry.admin_lifecycle_audit_event {bounds}"
+        )
+    conn.commit()
+
+
+def test_ensure_schema_guards_a_partition_created_by_hand_and_keeps_its_rows(conn):
+    add_partition(conn, "202706", "FOR VALUES FROM ('2027-06-01 00:00+00') TO ('2027-07-01 00:00+00')")
+    auth_inbox(conn, event(when=datetime.datetime(2027, 6, 5, tzinfo=UTC)))
+    assert drain(conn) == 1
+    la.store.ensure_schema(conn, SCHEMA, today=datetime.date(2026, 11, 16), ahead_months=2)
+    with pytest.raises(psycopg2.Error, match="append-only"):
+        with conn.cursor() as cursor:
+            cursor.execute("TRUNCATE centry.admin_lifecycle_audit_event_202706")
+    conn.rollback()
+    assert count(conn, "centry.admin_lifecycle_audit_event_202706") == 1
+
+
+def test_wrong_bounds_reports_only_bad_partitions_in_any_session_time_zone(conn):
+    with conn.cursor() as cursor:
+        cursor.execute("SET TIME ZONE 'Asia/Tokyo'")
+    conn.commit()
+    assert la.store.wrong_bounds(conn, SCHEMA) == {}
+    add_partition(conn, "202706", "FOR VALUES FROM ('2027-06-01 00:00+03') TO ('2027-07-01 00:00+03')")
+    add_partition(conn, "default", "DEFAULT")
+    assert set(la.store.wrong_bounds(conn, SCHEMA)) == {
+        "admin_lifecycle_audit_event_202706", "admin_lifecycle_audit_event_default"}
+
+
+def test_wrong_bounds_before_provisioning(conn):
+    assert la.store.wrong_bounds(conn, "no_such_schema") == {}
+
+
+def test_event_of_a_missing_month_waits_and_lands_once_the_partition_exists(conn):
+    auth_inbox(conn, event(when=datetime.datetime(2027, 8, 5, tzinfo=UTC)))
+    missing = set()
+    assert la.store.drain(conn, SCHEMA, AUTH_SCHEMA, missing=missing) == 0
+    assert missing == {(2027, 8)} and count(conn, "public.auth_core__lifecycle_audit_inbox") == 1
+    la.store.ensure_partitions(conn, SCHEMA, (2027, 8), (2027, 8))
+    assert drain(conn) == 1
+    assert count(conn, "public.auth_core__lifecycle_audit_inbox") == 0
+
+
 # --- append-only (AC-24) ----------------------------------------------------------
 
 @pytest.mark.parametrize("statement", [
