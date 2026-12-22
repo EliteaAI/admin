@@ -150,7 +150,9 @@ class Method:  # pylint: disable=E1101,R0903
 
     @web.method()
     def lifecycle_audit_ensure_partitions(self):
-        """ Missing current + lookahead months only (daily cron); nothing before provisioning """
+        """ Missing current + lookahead months only (daily cron); nothing before provisioning or while disabled """
+        if not self.lifecycle_audit_config["enabled"]:
+            return []
         with _raw_connection() as connection:
             if not la.store.schema_ready(connection, c.POSTGRES_SCHEMA):
                 return []
@@ -161,7 +163,7 @@ class Method:  # pylint: disable=E1101,R0903
 
     @web.method()
     def lifecycle_audit_provision(self):
-        """ Create or repair the audit storage and turn its schedules on (lifecycle_audit_provision admin task) """
+        """ Create or repair the audit storage; turn its schedules on unless the audit is disabled (admin task) """
         with _raw_connection() as connection:
             # Before ensure_schema: wrong bounds may overlap a month it has to create
             wrong_bounds = la.store.wrong_bounds(connection, c.POSTGRES_SCHEMA)
@@ -171,15 +173,19 @@ class Method:  # pylint: disable=E1101,R0903
                 connection, c.POSTGRES_SCHEMA,
                 ahead_months=self.lifecycle_audit_config["partition_ahead_months"],
             )
-        self.lifecycle_audit_register_schedules()
-        for name, _, _ in SCHEDULES:
-            self.context.rpc_manager.timeout(5).scheduling_update_schedule(name=name, active=True)
-        return {"created": created, "wrong_bounds": wrong_bounds}
+        enabled = self.lifecycle_audit_config["enabled"]
+        if enabled:
+            self.lifecycle_audit_register_schedules()
+            for name, _, _ in SCHEDULES:
+                self.context.rpc_manager.timeout(5).scheduling_update_schedule(name=name, active=True)
+        return {"created": created, "wrong_bounds": wrong_bounds, "schedules_activated": enabled}
 
     @web.method()
     def lifecycle_audit_apply_retention(self):
-        """ Drop (or detach) whole months past retention_months; nothing when it is None """
+        """ Drop (or detach) whole months past retention_months; nothing when it is None or the audit is disabled """
         config = self.lifecycle_audit_config
+        if not config["enabled"]:
+            return []
         with _raw_connection() as connection:
             expired = la.store.apply_retention(
                 connection, c.POSTGRES_SCHEMA, config["retention_months"],
@@ -219,7 +225,9 @@ class Method:  # pylint: disable=E1101,R0903
 
     @web.method()
     def lifecycle_audit_register_schedules(self):
-        """ Daily partition lookahead, monthly retention """
+        """ Daily partition lookahead, monthly retention; none while the audit is disabled """
+        if not self.lifecycle_audit_config["enabled"]:
+            return
         for name, cron, rpc_func in SCHEDULES:
             try:
                 self.context.rpc_manager.timeout(5).scheduling_create_if_not_exists({

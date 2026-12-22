@@ -534,7 +534,10 @@ def lifecycle_audit_provision(*args, **kwargs):
             log.info("Partitions created: %s", result["created"])
             if result["wrong_bounds"]:
                 log.warning("Partitions with wrong bounds, fix by hand: %s", result["wrong_bounds"])
-            log.info("Schedules are active")
+            if result["schedules_activated"]:
+                log.info("Schedules are active")
+            else:
+                log.info("Schedules left as they are: lifecycle_audit.enabled is false")
         except:  # pylint: disable=W0702
             log.exception("Got exception, stopping")
         #
