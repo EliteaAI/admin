@@ -9,7 +9,6 @@ import pytest
 
 PLUGIN_ROOT = pathlib.Path(__file__).resolve().parents[2]
 PROTECTED, NORMAL = 7, 3
-ROLES = {1: ["admin"]}  # the signed-in user (id 1) is an admin
 
 
 class FakeGuards:
@@ -98,7 +97,6 @@ def api(monkeypatch):
                 update_roles_for_user=update_roles_for_user)),
             event_manager=types.SimpleNamespace(fire_event=lambda *a: None)),
         remove_users_from_project=remove_users_from_project,
-        get_user_roles=lambda project_id, user_id: [{"id": 1, "name": r} for r in ROLES.get(user_id, [])],
         lifecycle_audit_ctx=lambda: {"actor_type": "user", "actor_id": 1},  # #7504
     )
     return instance, request, calls
@@ -150,10 +148,10 @@ def test_mixed_add_results_notify_only_committed_successes_and_keep_the_400_resp
     )
 
 
-def delete(api, ids):
+def delete(api, ids, mode="administration"):
     instance, request, calls = api
     request.args = {"id[]": ids}
-    return instance.delete(project_id=PROTECTED, mode="administration")
+    return instance.delete(project_id=PROTECTED, mode=mode)
 
 
 def test_removing_a_synced_member_is_refused(api):
@@ -175,10 +173,10 @@ def test_removing_a_manual_member_is_allowed(api):
     )
 
 
-def put(api, project_id, user_id, roles):
+def put(api, project_id, user_id, roles, mode="administration"):
     instance, request, _ = api
     request.json = {"id": user_id, "roles": roles}
-    return instance.put(project_id=project_id, mode="administration")
+    return instance.put(project_id=project_id, mode=mode)
 
 
 def test_role_change_of_synced_member_is_allowed(api):
@@ -207,38 +205,21 @@ def test_rows_say_which_members_are_synced(api, monkeypatch):
     assert {r["id"]: r["scim_synced"] for r in body["rows"]} == {5: True, 9: False}
 
 
-SELF_REMOVAL = {
-    "code": "admin_self_removal",
-    "message": "You cannot remove yourself from the project while you have the admin role",
-}
-
-
-def test_admin_cannot_remove_themselves(api):
-    result = delete(api, "9,1")
-    assert result == (SELF_REMOVAL, 403)
-    assert api[2] == []
-
-
-def test_admin_self_removal_is_refused_when_they_are_the_only_id(api):
-    assert delete(api, "1") == (SELF_REMOVAL, 403)
-    assert api[2] == []
-
-
-def test_non_admin_may_remove_themselves(api, monkeypatch):
-    monkeypatch.setitem(ROLES, 1, ["editor"])
-    result = delete(api, "1")
-    assert result[1] == 204
-    assert api[2][0][:3] == ("remove", PROTECTED, [1])
+@pytest.mark.parametrize("mode", ["default", "administration"])
+@pytest.mark.parametrize("ids, expected", [("1", [1]), ("9,1", [9, 1])])
+def test_user_may_remove_themselves_whatever_their_role(api, mode, ids, expected):
+    assert delete(api, ids, mode)[1] == 204
+    assert api[2][0][:3] == ("remove", PROTECTED, expected)
 
 
 def test_admin_may_remove_other_users(api):
     assert delete(api, "9,10")[1] == 204
 
 
-def test_admin_cannot_clear_their_own_roles(api):
-    result = put(api, PROTECTED, 1, [])
-    assert result == (SELF_REMOVAL, 403)
-    assert api[2] == []
+@pytest.mark.parametrize("mode", ["default", "administration"])
+def test_user_may_clear_their_own_roles(api, mode):
+    assert put(api, PROTECTED, 1, [], mode)[1] == 200
+    assert api[2] == [("roles", PROTECTED, [1], [])]
 
 
 def test_admin_may_change_their_own_roles_to_a_non_empty_list(api):
