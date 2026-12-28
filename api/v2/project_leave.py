@@ -56,4 +56,4 @@ class API(api_tools.APIBase):  # pylint: disable=R0903
         self.module.remove_users_from_project(
             project_id, [user_id], audit_ctx=self.module.lifecycle_audit_ctx(),
         )
-        return {"msg": "you have left the project"}, 204
+        return '', 204
