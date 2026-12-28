@@ -119,6 +119,9 @@ def make_env(plugin_root, monkeypatch):
             monkeypatch.setitem(sys.modules, name, package)
         monkeypatch.setitem(sys.modules, "fakeadmin.models.pd.user_input_field", pd_module)
         monkeypatch.setitem(sys.modules, "fakeadmin.utils", utils)
+        private_project = types.ModuleType("fakeadmin.utils.private_project")
+        private_project.private_owner_id = lambda module, project_id: None
+        monkeypatch.setitem(sys.modules, "fakeadmin.utils.private_project", private_project)
         monkeypatch.setitem(sys.modules, notification_helpers.__name__, notification_helpers)
 
         spec = importlib.util.spec_from_file_location(

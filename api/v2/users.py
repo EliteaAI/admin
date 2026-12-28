@@ -31,11 +31,29 @@ from tools import auth, api_tools, register_openapi  # pylint: disable=E0401
 
 from ...models.pd.user_input_field import UserInputFieldPD
 from ...utils import validate_role_assignment, get_role_validation_error
+from ...utils.private_project import private_owner_id
 from ...utils.project_membership_notifications import notify_project_membership_change
 
 
 LIMIT_ERROR = "limit must be a whole number from 1 to 100"
 OFFSET_ERROR = "offset must be a whole number, 0 or more"
+OWNER_PROTECTED_MESSAGE = "The owner of a private project cannot be removed or lose the admin role"
+
+
+def _owner_refusal(module, project_id, user_ids):
+    owner_id = private_owner_id(module, project_id)
+    if owner_id is None or owner_id not in [int(i) for i in user_ids]:
+        return None
+    return {"message": OWNER_PROTECTED_MESSAGE}, 403
+
+
+def _listed_owner_id(module, project_id):
+    """ Only tells the UI which row to protect, so a failed lookup must not fail the list """
+    try:
+        return private_owner_id(module, project_id)
+    except Exception:  # pylint: disable=W0703
+        log.warning("Cannot read the private owner of project %s", project_id, exc_info=True)
+        return None
 
 
 def _scim_guards(module):
@@ -146,10 +164,12 @@ class API(api_tools.APIBase):  # pylint: disable=R0903
                     user[key] = value.isoformat(timespec='seconds')
             user['avatar'] = avatar_map.get(user['id'])
 
+        owner_id = _listed_owner_id(self.module, project_id)
         return {
             "total": total,
             "rows": result,
             "scim_managed": guards is not None and guards.is_linked(project_id),
+            **({"private_owner_id": owner_id} if owner_id is not None else {}),
         }, 200
 
     @register_openapi(
@@ -234,6 +254,10 @@ class API(api_tools.APIBase):  # pylint: disable=R0903
         refusal = _scim_refusal(self.module, project_id, user_ids, roles=list(new_user_roles))
         if refusal:
             return refusal
+        if "admin" not in new_user_roles:
+            refusal = _owner_refusal(self.module, project_id, user_ids)
+            if refusal:
+                return refusal
         result = self.module.context.rpc_manager.call.update_roles_for_user(
             project_id, user_ids, new_user_roles, audit_ctx=self.module.lifecycle_audit_ctx())
         return {'msg': f'roles updated' if result else 'something is wrong'}, 200
@@ -260,7 +284,8 @@ class API(api_tools.APIBase):  # pylint: disable=R0903
             delete_ids = list(dict.fromkeys(map(int, request.args["id[]"].split(','))))
         except TypeError:
             return 'IDs must be integers', 400
-        refusal = _scim_refusal(self.module, project_id, delete_ids)
+        refusal = _scim_refusal(self.module, project_id, delete_ids) \
+            or _owner_refusal(self.module, project_id, delete_ids)
         if refusal:
             return refusal
         # remove_users_from_project fires user_removed_from_project itself.
