@@ -51,6 +51,8 @@ def api(monkeypatch):
     notification_helpers.notify_project_membership_change = (
         lambda *args, **kwargs: calls.append(("notification", args[1:], kwargs))
     )
+    private_project = types.ModuleType("fake5202users.utils.private_project")
+    private_project.private_owner_id = lambda module, project_id: None
     pd_module = types.ModuleType("fake5202users.models.pd.user_input_field")
     pd_module.UserInputFieldPD = lambda **k: None
     stubs = {
@@ -62,6 +64,7 @@ def api(monkeypatch):
         "pydantic.v1": types.SimpleNamespace(ValidationError=ValueError),
         "fake5202users.utils": utils,
         "fake5202users.utils.project_membership_notifications": notification_helpers,
+        "fake5202users.utils.private_project": private_project,
         "fake5202users.models.pd.user_input_field": pd_module,
     }
     for name in ("fake5202users", "fake5202users.api", "fake5202users.api.v2", "fake5202users.models",

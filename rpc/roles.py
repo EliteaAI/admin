@@ -7,6 +7,8 @@ from tools import rpc_tools, db, db_tools, auth
 
 from pylon.core.tools import web, log
 
+from ..utils.private_project import private_owner_id
+
 
 def _scim_guards(module):
     """ SCIM project protection (#5202); None when SCIM provisioning is off. RPCs are bound to the
@@ -156,6 +158,13 @@ class RPC:
             return [] if return_removed_ids else True
         if not (scim_sync or system_cleanup):
             _refuse_removing_synced(self, project_id, user_ids)
+        if not system_cleanup:
+            owner_id = private_owner_id(self, project_id)
+            if owner_id is not None and owner_id in [int(i) for i in user_ids]:
+                log.warning("Owner %s not removed from private project %s", owner_id, project_id)
+                user_ids = [i for i in user_ids if int(i) != owner_id]
+                if not user_ids:
+                    return [] if return_removed_ids else True
         audit_ctx = _audit_ctx(self, audit_ctx)
         removed_ids = []
         for user_id in user_ids:
@@ -210,8 +219,12 @@ class RPC:
         audit_ctx = _audit_ctx(self, audit_ctx)
         roles_data = auth.list_project_roles(project_id)
         role_name_map = {r['name']: r['id'] for r in roles_data}
+        owner_id = private_owner_id(self, project_id) if "admin" not in new_roles else None
 
         for user_id in user_ids:
+            if owner_id is not None and int(user_id) == owner_id:
+                log.warning("Owner %s keeps their roles in private project %s", owner_id, project_id)
+                continue
             user_roles = _owner_only_admin(self, project_id, user_id, list(new_roles))
             # Dropping admin must not turn a role change into a removal from the project
             if new_roles and not user_roles:
